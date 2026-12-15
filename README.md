@@ -38,7 +38,7 @@ pip install .
 | 文件 | 必需 | 说明 |
 |---|---|---|
 | `CONTROL` | 是 | 晶格、原子位置、`types`、`scell`、`ngrid`、`T`、`epsilon`/`born` 等 |
-| `espresso.ifc2` | 是 | QE `q2r` 格式二阶力常数（`T` 或 `F` Born 块均可；不支持 phonopy 格式） |
+| `espresso.ifc2` | 是 | QE `q2r` 格式二阶力常数（`T` 或 `F` Born 块均可）；phonopy 格式可用 [qe-phonopy-fc2-converter](https://github.com/Zxy-1104/qe-phonopy-fc2-converter) 先转换为 ifc2 |
 | `BTE.qpoints` | 是 | 不可约 q 列表，第 3 列 `n_equivalent`，第 4–6 列分数坐标 |
 | `BTE.w` | 是 | **该次运行的零阶总散射率**（band-major）；可位于 case 根目录或 `T300K/` 子目录。不要用 `BTE.w_final` 代替 |
 | `BTE.ReciprocalLatticeVectors` | 是 | 倒格矢（行 = b₁,b₂,b₃，nm⁻¹） |
@@ -115,7 +115,7 @@ python -m unittest discover -s tests -v
 
 ## 限制与注意
 
-- **仅支持 `espresso.ifc2`**（QE 格式）；phonopy 力常数需自行转格式或扩展读取分支。
+- **仅支持 `espresso.ifc2`**（QE 格式）；phonopy 力常数可用配套转换器 [qe-phonopy-fc2-converter](https://github.com/Zxy-1104/qe-phonopy-fc2-converter) 先将 `FORCE_CONSTANTS` / `FORCE_CONSTANTS_2ND` 转为 QE ifc2，再交给本工具后处理。若仍希望直接读取 phonopy 格式，也可自行扩展 `read_ifc2` 读取分支。
 - **`BTE.w` 必须与目标 κ 同源**；旧版（如 FourPhonon-1.3）与 sousaw v2 即使输入相同，速率也可能不同，后处理 COH 需使用对应本次运行的文件。
 - **`CONTROL` 中每个温度一个值**：多温度结果需对每个温度目录分别运行。
 - 脚本不重新求解三声子散射矩阵元，也不重新迭代 BTE；如果原输出没有 `BTE.w` 或零阶速率缺失，无法靠本工具补出。

@@ -21,7 +21,7 @@
 | 文件 | 用途 | 关键格式 / 说明 |
 |---|---|---|
 | `CONTROL` | 晶格、原子位置、`types`、质量、`scell`、`ngrid`、`T`、`epsilon`、`born` | 支持 `T=` 或 `T_min=`；`born(:,j,iat)` 为第 iat 原子 Born 矩阵第 j 列；`ngrid`/`scell` 各 3 个整数；`types` 缺失时回退用 `espresso.ifc2` 中的类型 |
-| `espresso.ifc2` | 二阶力常数（QE q2r 格式） | **仅支持 espresso.ifc2**，不支持 phonopy 格式；脚本处理 `T`/`F` Born 块、超胞尺寸校验及 `t=(0,0,0)` 动量守恒修正 |
+| `espresso.ifc2` | 二阶力常数（QE q2r 格式） | **仅支持 espresso.ifc2**；phonopy 格式可用 [qe-phonopy-fc2-converter](https://github.com/Zxy-1104/qe-phonopy-fc2-converter) 先转换后再处理；脚本处理 `T`/`F` Born 块、超胞尺寸校验及 `t=(0,0,0)` 动量守恒修正 |
 | `BTE.qpoints` | 不可约 q 点列表 | 每行至少 6 列：第 3 列是 `n_equivalent`，第 4–6 列是分数坐标 |
 | `BTE.w` | **该次运行的零阶总散射率**（band-major 行序） | 不要用 `BTE.w_final` 代替，两者含义不同 |
 | `BTE.ReciprocalLatticeVectors` | 倒格矢（行 = b₁,b₂,b₃，nm⁻¹） | 文本 3×3 |

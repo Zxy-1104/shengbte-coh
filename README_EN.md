@@ -38,7 +38,7 @@ For each directory to process (a single case directory is enough), you need:
 | File | Required | Description |
 |---|---|---|
 | `CONTROL` | Yes | Lattice, atomic positions, `types`, `scell`, `ngrid`, `T`, `epsilon`/`born`, etc. |
-| `espresso.ifc2` | Yes | Second-order force constants in QE `q2r` format (`T` or `F` Born block; phonopy format not supported) |
+| `espresso.ifc2` | Yes | Second-order force constants in QE `q2r` format (`T` or `F` Born block); phonopy format can be converted to ifc2 first with [qe-phonopy-fc2-converter](https://github.com/Zxy-1104/qe-phonopy-fc2-converter) |
 | `BTE.qpoints` | Yes | Irreducible q-point list; column 3 is `n_equivalent`, columns 4–6 are fractional coordinates |
 | `BTE.w` | Yes | **Zero-order total scattering rates from that same run** (band-major); may be in the case root or `T300K/` subdirectory. Do not substitute `BTE.w_final` |
 | `BTE.ReciprocalLatticeVectors` | Yes | Reciprocal lattice vectors (rows = b₁, b₂, b₃, nm⁻¹) |
@@ -115,7 +115,7 @@ Measured on 150 Si cases (ngrid 12–28, 300 K): total wall time about 45–65 s
 
 ## Limitations and notes
 
-- **Only `espresso.ifc2`** (QE format) is supported; phonopy force constants require format conversion or an additional reader branch.
+- **Only `espresso.ifc2`** (QE format) is supported; phonopy force constants can be converted to QE ifc2 first with [qe-phonopy-fc2-converter](https://github.com/Zxy-1104/qe-phonopy-fc2-converter), then post-processed here. Alternatively, add a phonopy reader branch to `read_ifc2`.
 - **`BTE.w` must be from the same run as the target κ**; older versions (e.g., FourPhonon-1.3) and sousaw v2 can produce different rates even with identical inputs, so COH post-processing must use the matching file.
 - **`CONTROL` holds one temperature value**: for multi-temperature results, run on each temperature directory separately.
 - The script does not re-solve three-phonon scattering matrix elements or re-iterate the BTE; if `BTE.w` (zero-order rates) is missing from the original output, this tool cannot reconstruct it.
