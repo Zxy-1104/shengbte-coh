@@ -1,3 +1,9 @@
+<p align="center">
+  <b>简体中文</b>
+  &nbsp;|&nbsp;
+  <a href="README_EN.md">English</a>
+</p>
+
 # shengbte-coh
 
 **从 ShengBTE 旧版（< v2.0.0）的既有输出，直接后处理得到 Wigner 相干热导率（COH），无需重新执行 ShengBTE 计算。**
@@ -92,6 +98,8 @@ python -m unittest discover -s tests -v
 .
 ├── coh.py                  # 单 case 后处理核心（也可 import 作为库）
 ├── batch_coh.py            # 批量遍历并汇总 CSV（多进程）
+├── README.md               # 中文说明（默认入口）
+├── README_EN.md            # English README
 ├── POSTPROCESS.md          # 详细使用说明 / 输入格式 / 排查 / AI 清单
 ├── requirements.txt
 ├── pyproject.toml
