@@ -11,7 +11,7 @@
 - Wigner 相干项 `compute_kappa_coherences` 与 `in_si_units`
 - 按晶体点群的张量对称化 `symmetrize_tensor`（由晶格、原子位置与 `types` 自动识别点群旋转）
 
-对 Si、GaN、TaN 的验证算例与 ShengBTE v2.0.0 输出的九分量张量一致到 v2 文本输出精度（见下方“验证”）。
+对 Si、GaN 的验证算例与 ShengBTE v2.0.0 输出的九分量张量一致到 v2 文本输出精度（见下方“验证”）。
 
 ## 安装
 
@@ -61,7 +61,7 @@ python batch_coh.py /path/to/cases_root -o coh_results.csv --pattern 'case_*' --
 - `coh_trace3`：张量迹/3（立方材料直接使用；也是验证时的标量值）
 - `coh_xx, coh_xy, coh_xz, coh_yy, coh_yz, coh_zz`：**已做点群对称化**的张量分量（W/mK）；立方材料 `xx=yy=zz=trace3`、非对角≈0；六方材料 `xx=yy`、`zz` 为两个独立主值
 - `hex_xxyy, hex_zz`：六方（c 轴沿 z）常用两个分量（立方/六方都与已对称化对角值一致）
-- `sym_ops`：识别到的点群/空间群旋转操作数（Si 48，GaN/TaN 12）
+- `sym_ops`：识别到的点群/空间群旋转操作数（Si 48，GaN 12）
 - `nac`：NAC 开关（由 Born 电荷自动判定）
 - `n_qirr`、`T`、`omega_maxdiff`、`v_median_diff`、`sum_time_s`、`wall_time_s`
 - `ok`、`error`：失败 case 不会中断批处理，会记录原因
@@ -77,10 +77,8 @@ python batch_coh.py /path/to/cases_root -o coh_results.csv --pattern 'case_*' --
 | Si 8³ | diag = `0.0399280 × 3`，非对角≈0 | `0.039928 × 3` | 九分量最大差 3.3×10⁻⁸ |
 | Si 24³ | diag = `0.0937007 × 3` | `0.093700 × 3` | v2 文本仅 6 位有效数字，最大差 7.4×10⁻⁷ |
 | GaN 16³（NAC 开） | diag = `0.0509251, 0.0509251, 0.0198730` | `0.050925, 0.050925, 0.019873` | 最大差 1.2×10⁻⁷ |
-| TaN 12³（v2 速率口径） | diag = `0.0031112, 0.0031112, 0.0026046` | `0.0031113, 0.0031113, 0.0026047` | 最大差 1.5×10⁻⁷ |
-| TaN 12³（FourPhonon-1.3 速率口径） | trace/3 = `0.0033618` | —（与旧 UQ κ 配套） | 与 v2 口径差 14% 来自 `BTE.w` 不同，不是代码差异 |
 
-`tests/` 下附带三个最小验证数据（Si 8³、GaN 16³、TaN 12³），可直接跑回归测试：
+`tests/` 下附带两个最小验证数据（Si 8³、GaN 16³），可直接跑回归测试：
 
 ```bash
 python -m unittest discover -s tests -v
@@ -102,7 +100,7 @@ python -m unittest discover -s tests -v
 │   └── run_batch.sh
 ├── tests/
 │   ├── test_coh.py
-│   └── data/{si8,gan16,tan12}/  # 最小验证数据（含 v2 参考 COH 文件）
+│   └── data/{si8,gan16}/    # 最小验证数据（含 v2 参考 COH 文件）
 ├── LICENSE
 └── .github/workflows/ci.yml
 ```

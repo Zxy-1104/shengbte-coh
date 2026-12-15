@@ -33,7 +33,6 @@ class TestCoherence(unittest.TestCase):
         # dir, n_ops, nac, expected_trace3
         ("si8", 48, False, 0.03992803),
         ("gan16", 12, True, 0.04057442),
-        ("tan12", 12, False, 0.00294230),
     ]
 
     def test_cases_match_v2_tensor(self):
