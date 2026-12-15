@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+*.so
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+
+# Test / coverage
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Local research artifacts (not part of the public repository)
+.local/
+data_*/
+dbg_out/
+dbg_src/
+src_ref/
+cmp/
+nac_proto.py
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
