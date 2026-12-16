@@ -552,8 +552,8 @@ def compute(d, verbose: bool = True, expected_8cube: bool = False) -> dict:
 
 def main():
     ap = argparse.ArgumentParser(description="从 ShengBTE 既有输出后处理 Wigner COH")
-    ap.add_argument("case_dir", nargs="?", default="data_8",
-                    help="ShengBTE 输出目录；BTE.w 可在根目录或 T300K/ 子目录")
+    ap.add_argument("case_dir", nargs="?", default=".",
+                    help="ShengBTE 输出目录（默认当前目录）；BTE.w 可在目录根或其温度子目录")
     ap.add_argument("--quiet", action="store_true", help="只输出结果，不打印自检")
     args = ap.parse_args()
     d = Path(args.case_dir)
