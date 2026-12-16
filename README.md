@@ -11,7 +11,7 @@
 
 ### 适用场景
 
-适用场景：已用 ShengBTE（v2 之前不支持 Wigner 相干项的版本，或 FourPhonon 版本 ShengBTE）算过 RTA / CONV 热导率，`CONTROL`、`espresso.ifc2`、`BTE.qpoints`、`BTE.w` 等文件仍在，需要补算 Wigner 相干项。
+已用 ShengBTE（v2 之前不支持 Wigner 相干项的版本，或 FourPhonon 版本 ShengBTE）算过 RTA / CONV 热导率，`CONTROL`、`espresso.ifc2`、`BTE.qpoints`、`BTE.w` 等文件仍在，需要补算 Wigner 相干项。
 
 ### 脚本逻辑
 
@@ -55,7 +55,7 @@ V_{ss'}^{α} <- V_{ss'}^{α} - i (ω_{s'} - ω_s) (e_s† R_α e_{s'})
 κ^{sym} = (1/|P|) Σ_{R ∈ P} R κ^{COH} R^T
 ```
 
-点群旋转由 `CONTROL` 中的晶格、原子位置和 `types` 自动识别（`point_group_rotations`）：如 Si 为 48 个，六方 GaN / TaN 为 12 个。
+点群旋转由 `CONTROL` 中的晶格、原子位置和 `types` 自动识别（`point_group_rotations`）：如 Si 为 48 个，六方 GaN 为 12 个。
 
 ### 安装
 
@@ -71,7 +71,7 @@ pip install .
 
 ### 输入文件
 
-将下列文件放在**同一个目录**中即可（不要求 UQ 目录结构）：
+将下列文件放在**同一个目录**中即可：
 
 | 文件 | 说明 |
 |---|---|
@@ -83,25 +83,22 @@ pip install .
 | `BTE.omega` | 可选：ShengBTE 输出的声子频率，用于对脚本计算的频率做自检 |
 | `BTE.v` | 可选：ShengBTE 输出的群速度，用于对速度算符的对角元做自检 |
 
-文件也可位于 `T300K/` 等温度子目录，脚本会自动查找。若目录中还有 `BTE.KappaTensorVsT_COH`（v2 的参考输出），脚本不会读取，仅可用于人工对照。
+脚本可直接在 ShengBTE 运行目录中运行：会在当前目录及其 `T300K/` 等温度子目录中查找所需文件。
 
 ### 快速开始
 
-将上表文件放在同一目录后，进入该目录运行（`coh.py` 使用仓库中的路径，或直接复制到此目录）：
-
-```bash
-cd /path/to/your_directory
-python /path/to/coh.py              # 默认处理当前目录（.）
-python /path/to/coh.py --quiet      # 仅输出一行 JSON，便于程序解析
-```
-
-也可以指定任意目录：
+将上表文件放在同一目录（可直接使用 ShengBTE 运行目录），执行：
 
 ```bash
 python /path/to/coh.py /path/to/your_directory
 ```
 
-单目录运行会在终端打印对称化后的 3×3 张量、`trace/3` 各向同性值与分量结果，单位均为 W/mK。
+运行结束后终端不输出内容，结果写入该目录下的两个文件：
+
+| 输出文件 | 内容 |
+|---|---|
+| `BTE.KappaTensorVsT_COH_Process` | 后处理得到的 COH 热导率张量，格式与 ShengBTE v2.0.0 的 `BTE.KappaTensorVsT_COH` 完全一致：一行，温度 + 9 个 `E14.5` 分量（W/mK，Fortran 列序） |
+| `Record.txt` | 运行记录：`nac`、点群旋转数、频率/速度自检、耗时、未对称化与对称化张量，以及 `COH xx`、`COH yy`、`COH zz`（不输出 trace/3） |
 
 批量处理根目录下的多个子目录（每个子目录中放齐上表文件；支持多进程）：
 
@@ -113,31 +110,27 @@ python /path/to/batch_coh.py /path/to/root -o coh_results.csv --pattern 'case_*'
 
 - `coh_trace3`：张量迹/3（立方材料直接使用；也是验证时的标量值）
 - `coh_xx, coh_xy, coh_xz, coh_yy, coh_yz, coh_zz`：**已做点群对称化**的张量分量（W/mK）；立方材料 `xx=yy=zz=trace3`、非对角≈0；六方材料 `xx=yy`、`zz` 为两个独立主值
-- `hex_xxyy, hex_zz`：六方（c 轴沿 z）常用两个分量（立方/六方都与已对称化对角值一致）
+- `hex_xxyy, hex_zz`：六方（c 轴沿 z）常用两个分量
 - `sym_ops`：识别到的点群/空间群旋转操作数（Si 48，GaN 12）
 - `nac`：NAC 开关（由 Born 电荷自动判定）
 - `n_qirr`、`T`、`omega_maxdiff`、`v_median_diff`、`sum_time_s`、`wall_time_s`
 - `ok`、`error`：失败项不会中断批处理，会记录原因
 
-完整字段、算法说明、排查与面向自动化的清单见 [`POSTPROCESS.md`](POSTPROCESS.md)。
-
 ### 验证
 
-与 ShengBTE v2.0.0 写出的 `BTE.KappaTensorVsT_COH`（九分量，已点群对称化）对比：
+后处理与 ShengBTE v2.0.0 结果对比：
 
-| 算例 | 本仓库点群对称化张量 | v2.0.0 参考 | 备注 |
-|---|---|---|---|
-| Si 8³ | diag = `0.0399280 × 3`，非对角≈0 | `0.039928 × 3` | 九分量最大差 3.3×10⁻⁸ |
-| Si 24³ | diag = `0.0937007 × 3` | `0.093700 × 3` | v2 文本仅 6 位有效数字，最大差 7.4×10⁻⁷ |
-| GaN 16³（NAC 开） | diag = `0.0509251, 0.0509251, 0.0198730` | `0.050925, 0.050925, 0.019873` | 最大差 1.2×10⁻⁷ |
+| 算例 | 后处理结果 | v2.0.0 结果 |
+|---|---|---|
+| Si（ngrid=8 8 8） | diag = 0.0399280 0.0399280 0.0399280，time=0.4 s | diag = 0.0399280 0.0399280 0.0399280，time=1.0 s |
+| Si（ngrid=24 24 24） | diag = 0.0937007 0.0937007 0.0937007，time=0.65 s | diag = 0.0937000 0.0937000 0.0937000，time=41 s |
+| GaN（ngrid=16 16 16） | diag = 0.0509251 0.0509251 0.0198730，time=1.7 s | diag = 0.0509250 0.0509250 0.0198730，time=25 s |
 
-`tests/` 下附带两个最小验证数据（Si 8³、GaN 16³），可直接跑回归测试：
+`tests/` 下附带两个最小验证数据（Si 8³、GaN 16³），运行以下命令即可自动核对本仓库结果：
 
 ```bash
 python -m unittest discover -s tests -v
 ```
-
-150 例 Si 实际批量后处理（ngrid 12–28，300 K）实测：4–6 进程总耗时约 45–65 s；150 例全部成功，`trace/3` 均值 0.079336、中位数 0.079398、范围 0.034376–0.171667 W/mK，自检 `omega_maxdiff` ≤ 0.00194 rad/ps。
 
 ### 仓库结构
 
@@ -146,12 +139,8 @@ python -m unittest discover -s tests -v
 ├── coh.py                  # 单目录后处理核心（也可 import 作为库）
 ├── batch_coh.py            # 批量遍历并汇总 CSV（多进程）
 ├── README.md               # 中英双语说明（页内锚点切换）
-├── POSTPROCESS.md          # 详细使用说明 / 输入格式 / 排查 / AI 清单
 ├── requirements.txt
 ├── pyproject.toml
-├── examples/
-│   ├── run_single.sh
-│   └── run_batch.sh
 ├── tests/
 │   ├── test_coh.py
 │   └── data/{si8,gan16}/    # 最小验证数据（含 v2 参考 COH 文件）
@@ -227,7 +216,7 @@ Here `w_s = ω_s n_s(n_s + 1)`, `Γ_{ss'} = Γ_s + Γ_{s'}` comes from the zero-
 κ^{sym} = (1/|P|) Σ_{R ∈ P} R κ^{COH} R^T
 ```
 
-Point-group rotations are detected automatically from the lattice, atomic positions, and `types` in `CONTROL` (`point_group_rotations`): 48 operations for Si and 12 for hexagonal GaN / TaN.
+Point-group rotations are detected automatically from the lattice, atomic positions, and `types` in `CONTROL` (`point_group_rotations`): 48 operations for Si and 12 for hexagonal GaN.
 
 ### Installation
 
@@ -243,7 +232,7 @@ pip install .
 
 ### Input files
 
-Place the following files in **one directory** (no UQ directory layout is required):
+Place the following files in **one directory**:
 
 | File | Description |
 |---|---|
@@ -255,25 +244,22 @@ Place the following files in **one directory** (no UQ directory layout is requir
 | `BTE.omega` | Optional: phonon frequencies from ShengBTE, used to self-check the frequencies computed by the script |
 | `BTE.v` | Optional: group velocities from ShengBTE, used to self-check the diagonal elements of the velocity operator |
 
-Files may also be inside a temperature subdirectory such as `T300K/`; the script locates them automatically. If the directory also contains `BTE.KappaTensorVsT_COH` (v2 reference output), the script does not read it; it can be used for manual comparison.
+The script can be run directly inside the ShengBTE run directory: it searches the current directory and temperature subdirectories such as `T300K/` for the required files.
 
 ### Quick start
 
-After placing the files above in one directory, enter that directory and run (use the path to `coh.py` from the repository, or copy `coh.py` into this directory):
-
-```bash
-cd /path/to/your_directory
-python /path/to/coh.py              # processes the current directory (.) by default
-python /path/to/coh.py --quiet      # one-line JSON for programmatic parsing
-```
-
-Or pass any directory explicitly:
+Place the files above in one directory (the ShengBTE run directory can be used directly) and run:
 
 ```bash
 python /path/to/coh.py /path/to/your_directory
 ```
 
-A single-directory run prints the symmetrized 3×3 tensor, `trace/3` isotropic value, and component results in the terminal (all in W/mK).
+The run is silent in the terminal; results are written to two files in that directory:
+
+| Output file | Content |
+|---|---|
+| `BTE.KappaTensorVsT_COH_Process` | Post-processed COH thermal conductivity tensor, in exactly the same format as ShengBTE v2.0.0 `BTE.KappaTensorVsT_COH`: one line with temperature followed by the 9 `E14.5` components (W/mK, Fortran column order) |
+| `Record.txt` | Run record: `nac`, number of point-group rotations, frequency/velocity self-checks, timings, raw and symmetrized tensors, and `COH xx`, `COH yy`, `COH zz` (no trace/3 line) |
 
 Batch-process multiple subdirectories under a root directory (each subdirectory must contain the files above; multi-process):
 
@@ -285,31 +271,27 @@ python /path/to/batch_coh.py /path/to/root -o coh_results.csv --pattern 'case_*'
 
 - `coh_trace3`: trace of the tensor divided by 3 (directly usable for cubic materials; also the scalar used in validation)
 - `coh_xx, coh_xy, coh_xz, coh_yy, coh_yz, coh_zz`: **point-group-symmetrized** tensor components (W/mK); for cubic materials `xx=yy=zz=trace3` and off-diagonals ≈ 0; for hexagonal materials `xx=yy` and `zz` are the two independent principal values
-- `hex_xxyy, hex_zz`: the two common hexagonal components (c axis along z; both agree with the symmetrized diagonal entries)
+- `hex_xxyy, hex_zz`: the two common hexagonal components (c axis along z)
 - `sym_ops`: number of detected point-group/space-group rotations (Si 48, GaN 12)
 - `nac`: NAC switch (determined automatically from Born charges)
 - `n_qirr`, `T`, `omega_maxdiff`, `v_median_diff`, `sum_time_s`, `wall_time_s`
 - `ok`, `error`: failed entries do not interrupt the batch; the reason is recorded
 
-See [`POSTPROCESS.md`](POSTPROCESS.md) for the full field list, algorithm details, troubleshooting, and an AI-oriented checklist (in Chinese).
-
 ### Validation
 
-Compared with `BTE.KappaTensorVsT_COH` (nine components, point-group-symmetrized) written by ShengBTE v2.0.0:
+Post-processing results compared with ShengBTE v2.0.0:
 
-| Example | Point-group-symmetrized tensor (this repo) | v2.0.0 reference | Notes |
-|---|---|---|---|
-| Si 8³ | diag = `0.0399280 × 3`, off-diagonal ≈ 0 | `0.039928 × 3` | max absolute difference over nine components 3.3×10⁻⁸ |
-| Si 24³ | diag = `0.0937007 × 3` | `0.093700 × 3` | v2 text output has only 6 significant digits; max difference 7.4×10⁻⁷ |
-| GaN 16³ (NAC on) | diag = `0.0509251, 0.0509251, 0.0198730` | `0.050925, 0.050925, 0.019873` | max difference 1.2×10⁻⁷ |
+| Case | Post-processing | v2.0.0 |
+|---|---|---|
+| Si (ngrid=8 8 8) | diag = 0.0399280 0.0399280 0.0399280, time=0.4 s | diag = 0.0399280 0.0399280 0.0399280, time=1.0 s |
+| Si (ngrid=24 24 24) | diag = 0.0937007 0.0937007 0.0937007, time=0.65 s | diag = 0.0937000 0.0937000 0.0937000, time=41 s |
+| GaN (ngrid=16 16 16) | diag = 0.0509251 0.0509251 0.0198730, time=1.7 s | diag = 0.0509250 0.0509250 0.0198730, time=25 s |
 
-Two minimal validation datasets (Si 8³, GaN 16³) are included under `tests/`; run the regression tests with:
+Two minimal validation datasets (Si 8³, GaN 16³) are included under `tests/`; run the following to check the results automatically:
 
 ```bash
 python -m unittest discover -s tests -v
 ```
-
-Measured on 150 Si batches (ngrid 12–28, 300 K): total wall time about 45–65 s with 4–6 processes; 150/150 succeeded. `trace/3`: mean 0.079336, median 0.079398, range 0.034376–0.171667 W/mK; self-check `omega_maxdiff` ≤ 0.00194 rad/ps.
 
 ### Repository layout
 
@@ -318,12 +300,8 @@ Measured on 150 Si batches (ngrid 12–28, 300 K): total wall time about 45–65
 ├── coh.py                  # Single-directory post-processing core (also importable as a library)
 ├── batch_coh.py            # Batch traversal and CSV aggregation (multi-process)
 ├── README.md               # Bilingual README (Chinese / English, in-page anchors)
-├── POSTPROCESS.md          # Detailed guide / input formats / troubleshooting / AI checklist (Chinese)
 ├── requirements.txt
 ├── pyproject.toml
-├── examples/
-│   ├── run_single.sh
-│   └── run_batch.sh
 ├── tests/
 │   ├── test_coh.py
 │   └── data/{si8,gan16}/    # Minimal validation data (with v2 reference COH files)

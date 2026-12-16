@@ -3,7 +3,10 @@
 """Regression tests for coh.py / batch_coh.py (standard library unittest)."""
 from __future__ import annotations
 
+import shutil
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -64,6 +67,38 @@ class TestCoherence(unittest.TestCase):
         np.testing.assert_allclose(sym, sym2, atol=1e-15)
         np.testing.assert_allclose(sym, np.eye(3) * (np.trace(raw) / 3.0),
                                    atol=1e-10)
+
+    def test_cli_writes_two_output_files_silently(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            for f in (DATA / "si8").iterdir():
+                if f.is_file():
+                    shutil.copy2(f, tmp / f.name)
+            proc = subprocess.run(
+                [sys.executable, str(ROOT / "coh.py"), str(tmp)],
+                capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(proc.stdout, "")
+
+            coh_file = tmp / "BTE.KappaTensorVsT_COH_Process"
+            rec_file = tmp / "Record.txt"
+            self.assertTrue(coh_file.is_file())
+            self.assertTrue(rec_file.is_file())
+            line = coh_file.read_text(encoding="utf-8").rstrip("\n")
+            self.assertEqual(len(line), 133)  # F7.1 + 9 * E14.5
+            vals = np.array(line.split(), dtype=float)
+            self.assertEqual(vals.size, 10)
+            self.assertAlmostEqual(vals[0], 300.0)
+            self.assertAlmostEqual(vals[1], 0.03992803, places=7)  # xx
+            self.assertAlmostEqual(vals[5], 0.03992803, places=7)  # yy
+            self.assertAlmostEqual(vals[9], 0.03992803, places=7)  # zz
+            rec = rec_file.read_text(encoding="utf-8")
+            self.assertIn("[sym] point-group rotations: 48", rec)
+            self.assertIn("COH xx = 0.0399280", rec)
+            self.assertIn("COH yy = 0.0399280", rec)
+            self.assertIn("COH zz = 0.0399280", rec)
+            self.assertNotIn("trace/3", rec)
+            self.assertNotIn("isotropic", rec)
 
     def test_batch_one_case(self):
         rec = batch_coh.run_one(str(DATA / "si8"))

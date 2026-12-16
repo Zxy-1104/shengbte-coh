@@ -4,6 +4,7 @@
 
 只依赖：CONTROL、espresso.ifc2、BTE.qpoints、BTE.w（零阶总率）、BTE.omega/BTE.v（自检）。
 不跑三声子矩阵元，不迭代。
+运行后在目标目录写出 BTE.KappaTensorVsT_COH_Process（v2 格式）与 Record.txt（运行记录）。
 
 复刻自 ShengBTE v2.0.0 的 phonon_espresso / to_smooth_convention /
 project_velocity_operator / compute_kappa_coherences / in_si_units。
@@ -417,7 +418,7 @@ def locate(d: Path, name: str) -> Path:
     return p
 
 
-def compute(d, verbose: bool = True, expected_8cube: bool = False) -> dict:
+def compute(d, verbose: bool = True) -> dict:
     """对单个 ShengBTE 计算目录（或其 case 目录）后处理得到 Wigner COH 张量。"""
     import time as _time
     t_all = _time.perf_counter()
@@ -470,12 +471,14 @@ def compute(d, verbose: bool = True, expected_8cube: bool = False) -> dict:
 
     # ---- 自检 1：频率 ----
     omega_err = None
+    omega_max_ref = None
     try:
         om_ref = np.loadtxt(locate(d, "BTE.omega")).reshape(-1, nb)
         omega_err = float(np.abs(omega - om_ref).max())
+        omega_max_ref = float(om_ref.max())
         if verbose:
             print("[check] omega max|diff| = %.4f rad/ps  (max ref %.2f)"
-                  % (omega_err, om_ref.max()))
+                  % (omega_err, omega_max_ref))
     except Exception as exc:
         if verbose:
             print("[check] BTE.omega 未读:", exc)
@@ -531,11 +534,9 @@ def compute(d, verbose: bool = True, expected_8cube: bool = False) -> dict:
         print(kappa_raw)
         print("COH symmetrized tensor (W/mK):")
         print(kappa)
-        print("COH isotropic (trace/3) = %.7f W/mK" % trace3)
         print("COH xx = %.7f" % kappa[0, 0])
-        if expected_8cube:
-            print("ShengBTE v2.0.0 reference (8^3, 4 MPI): 0.03993 W/mK  ->  ratio %.3f"
-                  % (trace3 / 0.039928))
+        print("COH yy = %.7f" % kappa[1, 1])
+        print("COH zz = %.7f" % kappa[2, 2])
     return dict(
         dir=str(d), nat=nat, nb=nb, n_qirr=len(qfrac), nq_total=ctrl["nq_total"],
         T=float(T), nac=bool(nac.active), volume=float(ctrl["volume"]),
@@ -545,31 +546,91 @@ def compute(d, verbose: bool = True, expected_8cube: bool = False) -> dict:
         hex_xxyy=float(0.5 * (kappa[0, 0] + kappa[1, 1])),
         hex_zz=float(kappa[2, 2]),
         sym_ops=int(len(rotations)),
-        omega_maxdiff=omega_err, v_median_diff=v_med, v_p95_diff=v_p95,
+        zeff_max=float(np.abs(nac.zeff).max()),
+        omega_maxdiff=omega_err, omega_max_ref=omega_max_ref,
+        v_median_diff=v_med, v_p95_diff=v_p95,
         sum_time_s=sum_time, wall_time_s=_time.perf_counter() - t_all,
     )
+
+
+def _fortran_e14_5(x: float) -> str:
+    """Format a float like Fortran E14.5 (e.g. 0.39928E-01, 0.00000E+00)."""
+    x = float(x)
+    if not np.isfinite(x):
+        return f"{str(x):>14}"[:14]
+    if x == 0.0:
+        return "0.00000E+00".rjust(14)
+    sign = "-" if x < 0 else ""
+    mant, exp = f"{abs(x):.4E}".split("E")
+    digits = mant.replace(".", "")
+    exp10 = int(exp) + 1
+    return f"{sign}0.{digits}E{exp10:+03d}".rjust(14)
+
+
+def format_kappa_v2_line(T: float, kappa: np.ndarray) -> str:
+    """One line in ShengBTE v2.0.0 BTE.KappaTensorVsT_COH format: (F7.1,9E14.5)."""
+    vals = np.asarray(kappa, dtype=float).reshape(-1, order="F")
+    return f"{float(T):7.1f}" + "".join(_fortran_e14_5(v) for v in vals)
+
+
+def build_record(res: dict) -> str:
+    """Traceable run record written to Record.txt (no trace/3 line)."""
+    d = Path(res["dir"]).resolve()
+    kappa_raw = np.asarray(res["kappa_raw"])
+    kappa = np.asarray(res["kappa"])
+    lines = [
+        "Wigner COH post-processing record",
+        f"directory: {d}",
+        f"T (K): {float(res['T']):.1f}",
+        f"n_qirr: {res['n_qirr']}",
+        f"n_q_total: {res['nq_total']}",
+        f"volume (nm^3): {res['volume']:.8f}",
+        "[nac] %s (|zeff|max = %.3f)" % ("ON" if res["nac"] else "OFF",
+                                         res["zeff_max"]),
+        "[sym] point-group rotations: %d" % res["sym_ops"],
+    ]
+    if res.get("omega_maxdiff") is not None:
+        lines.append("[check] omega max|diff| = %.4f rad/ps  (max ref %.2f)"
+                     % (res["omega_maxdiff"], res["omega_max_ref"]))
+    else:
+        lines.append("[check] omega: not available (BTE.omega not found)")
+    if res.get("v_median_diff") is not None:
+        lines.append("[check] v_diag median|diff| = %.4e, p95 = %.4e nm/ps"
+                     % (res["v_median_diff"], res["v_p95_diff"]))
+    else:
+        lines.append("[check] v_diag: not available (BTE.v not found)")
+    lines += [
+        "coherence sum: %.3f s" % res["sum_time_s"],
+        "wall time: %.3f s" % res["wall_time_s"],
+        "",
+        "COH raw tensor (W/mK):",
+        np.array2string(kappa_raw, precision=8, suppress_small=False),
+        "COH symmetrized tensor (W/mK):",
+        np.array2string(kappa, precision=8, suppress_small=False),
+        "",
+        "COH xx = %.7f W/mK" % kappa[0, 0],
+        "COH yy = %.7f W/mK" % kappa[1, 1],
+        "COH zz = %.7f W/mK" % kappa[2, 2],
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def write_outputs(d, res: dict) -> None:
+    """Write BTE.KappaTensorVsT_COH_Process and Record.txt into the run directory."""
+    d = Path(d)
+    (d / "BTE.KappaTensorVsT_COH_Process").write_text(
+        format_kappa_v2_line(res["T"], res["kappa"]) + "\n", encoding="utf-8")
+    (d / "Record.txt").write_text(build_record(res), encoding="utf-8")
 
 
 def main():
     ap = argparse.ArgumentParser(description="从 ShengBTE 既有输出后处理 Wigner COH")
     ap.add_argument("case_dir", nargs="?", default=".",
-                    help="ShengBTE 输出目录（默认当前目录）；BTE.w 可在目录根或其温度子目录")
-    ap.add_argument("--quiet", action="store_true", help="只输出结果，不打印自检")
+                    help="ShengBTE 运行/输出目录（默认当前目录）；BTE.w 可位于目录根或其温度子目录")
     args = ap.parse_args()
     d = Path(args.case_dir)
-    if args.quiet:
-        import io, contextlib, json
-        buf = io.StringIO()
-        with contextlib.redirect_stdout(buf):
-            r = compute(d, verbose=True, expected_8cube=(d.name == "data_8"))
-        out = {k: r[k] for k in ("dir", "nac", "n_qirr", "T", "trace3",
-                                 "diag", "diag_raw", "hex_xxyy", "hex_zz",
-                                 "sym_ops", "omega_maxdiff", "v_median_diff",
-                                 "sum_time_s", "wall_time_s")}
-        out["kappa"] = r["kappa"].tolist()
-        print(json.dumps(out, ensure_ascii=False))
-    else:
-        compute(d, verbose=True, expected_8cube=(d.name == "data_8"))
+    r = compute(d, verbose=False)
+    write_outputs(d, r)
 
 
 if __name__ == "__main__":
