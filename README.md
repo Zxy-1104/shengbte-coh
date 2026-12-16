@@ -65,7 +65,7 @@ V_{ss'}^{α} <- V_{ss'}^{α} - i (ω_{s'} - ω_s) (e_s† R_α e_{s'})
 git clone https://github.com/Zxy-1104/shengbte-coh.git
 cd shengbte-coh
 pip install -r requirements.txt
-# 可选：安装命令行入口 shengbte-coh / shengbte-coh-batch
+# 可选：安装命令行入口 shengbte-coh
 pip install .
 ```
 
@@ -75,15 +75,15 @@ pip install .
 
 | 文件 | 说明 |
 |---|---|
-| `CONTROL` | ShengBTE 控制文件：提供 `lfactor`、`lattvec`、原子位置、`types`、`scell`、`ngrid`、温度 `T`、`epsilon` 与 `born` 等信息 |
+| `CONTROL` | ShengBTE 控制文件：提供 `lfactor`、`lattvec`、原子位置、`types`、`scell`、`ngrid`、`epsilon` 与 `born` 等信息；温度由 `T` 或 `T_min` / `T_max` / `T_step` 给出 |
 | `espresso.ifc2` | QE `q2r` 格式二阶力常数（`T` 或 `F` Born 块均可）：用于构造动力学矩阵和速度算符；phonopy 格式可先用 [qe-phonopy-fc2-converter](https://github.com/Zxy-1104/qe-phonopy-fc2-converter) 转换 |
 | `BTE.qpoints` | 不可约 q 点列表：第 3 列为 `n_equivalent` 权重，第 4–6 列为分数坐标 |
-| `BTE.w` | 零阶总散射率（band-major）：提供 Wigner 相干项中的声子线宽/散射率 |
+| `BTE.w` | 零阶总散射率（band-major）：提供 Wigner 相干项中的声子线宽/散射率；多温度时位于 `T<T>K/BTE.w`（如 `T300K/BTE.w`） |
 | `BTE.ReciprocalLatticeVectors` | 倒格矢（行 = b₁, b₂, b₃，nm⁻¹）：用于 q 路径与 NAC |
 | `BTE.omega` | 可选：ShengBTE 输出的声子频率，用于对脚本计算的频率做自检 |
 | `BTE.v` | 可选：ShengBTE 输出的群速度，用于对速度算符的对角元做自检 |
 
-脚本可直接在 ShengBTE 运行目录中运行：会在当前目录及其 `T300K/` 等温度子目录中查找所需文件。
+脚本可直接在 ShengBTE 运行目录中运行：会在当前目录及其 `T300K/` 等温度子目录中查找所需文件。若 `CONTROL` 用 `T_min` / `T_max` / `T_step` 定义了多个温度，脚本按 ShengBTE 规则（`T<T>K`，`<T>` 为四舍五入整数）逐温度读取对应的 `BTE.w` 并分别计算 COH。
 
 ### 快速开始
 
@@ -97,24 +97,9 @@ python /path/to/coh.py /path/to/your_directory
 
 | 输出文件 | 内容 |
 |---|---|
-| `BTE.KappaTensorVsT_COH_Process` | 后处理得到的 COH 热导率张量，格式与 ShengBTE v2.0.0 的 `BTE.KappaTensorVsT_COH` 完全一致：一行，温度 + 9 个 `E14.5` 分量（W/mK，Fortran 列序） |
-| `Record.txt` | 运行记录：`nac`、点群旋转数、频率/速度自检、耗时、未对称化与对称化张量，以及 `COH xx`、`COH yy`、`COH zz`（不输出 trace/3） |
+| `BTE.KappaTensorVsT_COH_Process` | 后处理得到的 COH 热导率张量，格式与 ShengBTE v2.0.0 的 `BTE.KappaTensorVsT_COH` 完全一致：每个温度一行（按温度升序），温度 + 9 个 `E14.5` 分量（W/mK，Fortran 列序） |
+| `Record.txt` | 运行记录：`nac`、点群旋转数、频率/速度自检，以及每个温度的未对称化/对称化张量、`COH xx`、`COH yy`、`COH zz` 与耗时（不输出 trace/3） |
 
-批量处理根目录下的多个子目录（每个子目录中放齐上表文件；支持多进程）：
-
-```bash
-python /path/to/batch_coh.py /path/to/root -o coh_results.csv --pattern 'case_*' --jobs 4
-```
-
-`--pattern` 默认为 `case_*`，可改为任意通配符（如 `'*'`）。输出的 CSV 逐子目录一行，包含：
-
-- `coh_trace3`：张量迹/3（立方材料直接使用；也是验证时的标量值）
-- `coh_xx, coh_xy, coh_xz, coh_yy, coh_yz, coh_zz`：**已做点群对称化**的张量分量（W/mK）；立方材料 `xx=yy=zz=trace3`、非对角≈0；六方材料 `xx=yy`、`zz` 为两个独立主值
-- `hex_xxyy, hex_zz`：六方（c 轴沿 z）常用两个分量
-- `sym_ops`：识别到的点群/空间群旋转操作数（Si 48，GaN 12）
-- `nac`：NAC 开关（由 Born 电荷自动判定）
-- `n_qirr`、`T`、`omega_maxdiff`、`v_median_diff`、`sum_time_s`、`wall_time_s`
-- `ok`、`error`：失败项不会中断批处理，会记录原因
 
 ### 验证
 
@@ -132,12 +117,13 @@ python /path/to/batch_coh.py /path/to/root -o coh_results.csv --pattern 'case_*'
 python -m unittest discover -s tests -v
 ```
 
+多温度支持已在远端多温度 ShengBTE 运行目录（`CONTROL` 用 `T_min` / `T_max` / `T_step`，100–1000 K）上验证：脚本逐温度读取 `T<T>K/BTE.w`，`BTE.KappaTensorVsT_COH_Process` 按温度升序输出对应行。
+
 ### 仓库结构
 
 ```text
 .
-├── coh.py                  # 单目录后处理核心（也可 import 作为库）
-├── batch_coh.py            # 批量遍历并汇总 CSV（多进程）
+├── coh.py                  # 后处理核心（单温度/多温度，也可 import 作为库）
 ├── README.md               # 中英双语说明（页内锚点切换）
 ├── requirements.txt
 ├── pyproject.toml
@@ -151,7 +137,7 @@ python -m unittest discover -s tests -v
 ### 限制与注意
 
 - **仅支持 `espresso.ifc2`**（QE 格式）；phonopy 力常数可用配套转换器 [qe-phonopy-fc2-converter](https://github.com/Zxy-1104/qe-phonopy-fc2-converter) 先将 `FORCE_CONSTANTS` / `FORCE_CONSTANTS_2ND` 转为 QE ifc2，再交给本工具后处理。若仍希望直接读取 phonopy 格式，也可自行扩展 `read_ifc2` 读取分支。
-- **`CONTROL` 中每个温度一个值**：多温度结果需对每个温度目录分别运行。
+- **多温度**：若 `CONTROL` 使用 `T_min` / `T_max` / `T_step`，每个温度需存在对应的 `T<T>K/BTE.w`；脚本按温度升序逐温度输出。
 - 脚本不重新求解三声子散射矩阵元，也不重新迭代 BTE；如果原输出没有 `BTE.w` 或零阶速率缺失，无法靠本工具补出。
 - 点群识别使用 `CONTROL` 的晶格/位置/`types`，容差默认 `1e-5`，适用于充分弛豫的标准晶体结构；高度畸变或坐标不全的输入请先检查 `sym_ops` 是否合理（可用 `BTE.omega`/`BTE.v` 自检辅助判断）。
 - 不支持非谐性之外的其他热导机制（如电子热导、边界/纳米线散射等），COH 仅对应 Wigner 体相相干项。
@@ -226,7 +212,7 @@ Requires Python ≥ 3.8 and NumPy.
 git clone https://github.com/Zxy-1104/shengbte-coh.git
 cd shengbte-coh
 pip install -r requirements.txt
-# Optional: install CLI entry points shengbte-coh / shengbte-coh-batch
+# Optional: install CLI entry point shengbte-coh
 pip install .
 ```
 
@@ -236,15 +222,15 @@ Place the following files in **one directory**:
 
 | File | Description |
 |---|---|
-| `CONTROL` | ShengBTE control file: provides `lfactor`, `lattvec`, atomic positions, `types`, `scell`, `ngrid`, temperature `T`, `epsilon`, and `born` |
+| `CONTROL` | ShengBTE control file: provides `lfactor`, `lattvec`, atomic positions, `types`, `scell`, `ngrid`, `epsilon`, and `born`; temperatures are given by `T` or `T_min` / `T_max` / `T_step` |
 | `espresso.ifc2` | Second-order force constants in QE `q2r` format (`T` or `F` Born block): used to build the dynamical matrix and velocity operator; phonopy format can be converted first with [qe-phonopy-fc2-converter](https://github.com/Zxy-1104/qe-phonopy-fc2-converter) |
 | `BTE.qpoints` | Irreducible q-point list: column 3 is the `n_equivalent` weight, columns 4–6 are fractional coordinates |
-| `BTE.w` | Zero-order total scattering rates (band-major): provide the phonon linewidths/scattering rates in the Wigner coherence term |
+| `BTE.w` | Zero-order total scattering rates (band-major): provide the phonon linewidths/scattering rates in the Wigner coherence term; for multi-temperature runs they are in `T<T>K/BTE.w` (e.g. `T300K/BTE.w`) |
 | `BTE.ReciprocalLatticeVectors` | Reciprocal lattice vectors (rows = b₁, b₂, b₃, nm⁻¹): used for q vectors and NAC |
 | `BTE.omega` | Optional: phonon frequencies from ShengBTE, used to self-check the frequencies computed by the script |
 | `BTE.v` | Optional: group velocities from ShengBTE, used to self-check the diagonal elements of the velocity operator |
 
-The script can be run directly inside the ShengBTE run directory: it searches the current directory and temperature subdirectories such as `T300K/` for the required files.
+The script can be run directly inside the ShengBTE run directory: it searches the current directory and temperature subdirectories such as `T300K/` for the required files. If `CONTROL` defines multiple temperatures via `T_min` / `T_max` / `T_step`, the script follows ShengBTE temperature directories (`T<T>K`, `<T>` rounded to the nearest integer), reads the corresponding `BTE.w` for each temperature, and computes COH at each one.
 
 ### Quick start
 
@@ -258,24 +244,9 @@ The run is silent in the terminal; results are written to two files in that dire
 
 | Output file | Content |
 |---|---|
-| `BTE.KappaTensorVsT_COH_Process` | Post-processed COH thermal conductivity tensor, in exactly the same format as ShengBTE v2.0.0 `BTE.KappaTensorVsT_COH`: one line with temperature followed by the 9 `E14.5` components (W/mK, Fortran column order) |
-| `Record.txt` | Run record: `nac`, number of point-group rotations, frequency/velocity self-checks, timings, raw and symmetrized tensors, and `COH xx`, `COH yy`, `COH zz` (no trace/3 line) |
+| `BTE.KappaTensorVsT_COH_Process` | Post-processed COH thermal conductivity tensor, in exactly the same format as ShengBTE v2.0.0 `BTE.KappaTensorVsT_COH`: one line per temperature (ascending), temperature followed by the 9 `E14.5` components (W/mK, Fortran column order) |
+| `Record.txt` | Run record: `nac`, number of point-group rotations, frequency/velocity self-checks, and per-temperature raw/symmetrized tensors, `COH xx`, `COH yy`, `COH zz`, and timings (no trace/3 line) |
 
-Batch-process multiple subdirectories under a root directory (each subdirectory must contain the files above; multi-process):
-
-```bash
-python /path/to/batch_coh.py /path/to/root -o coh_results.csv --pattern 'case_*' --jobs 4
-```
-
-`--pattern` defaults to `case_*` and accepts any glob pattern (e.g. `'*'`). The output CSV has one row per subdirectory and includes:
-
-- `coh_trace3`: trace of the tensor divided by 3 (directly usable for cubic materials; also the scalar used in validation)
-- `coh_xx, coh_xy, coh_xz, coh_yy, coh_yz, coh_zz`: **point-group-symmetrized** tensor components (W/mK); for cubic materials `xx=yy=zz=trace3` and off-diagonals ≈ 0; for hexagonal materials `xx=yy` and `zz` are the two independent principal values
-- `hex_xxyy, hex_zz`: the two common hexagonal components (c axis along z)
-- `sym_ops`: number of detected point-group/space-group rotations (Si 48, GaN 12)
-- `nac`: NAC switch (determined automatically from Born charges)
-- `n_qirr`, `T`, `omega_maxdiff`, `v_median_diff`, `sum_time_s`, `wall_time_s`
-- `ok`, `error`: failed entries do not interrupt the batch; the reason is recorded
 
 ### Validation
 
@@ -293,12 +264,13 @@ Two minimal validation datasets (Si 8³, GaN 16³) are included under `tests/`; 
 python -m unittest discover -s tests -v
 ```
 
+Multi-temperature support was verified on a remote multi-temperature ShengBTE run directory (`CONTROL` using `T_min` / `T_max` / `T_step`, 100–1000 K): the script reads `T<T>K/BTE.w` for each temperature and writes one line per temperature in ascending order in `BTE.KappaTensorVsT_COH_Process`.
+
 ### Repository layout
 
 ```text
 .
-├── coh.py                  # Single-directory post-processing core (also importable as a library)
-├── batch_coh.py            # Batch traversal and CSV aggregation (multi-process)
+├── coh.py                  # Post-processing core (single/multi-temperature, also importable as a library)
 ├── README.md               # Bilingual README (Chinese / English, in-page anchors)
 ├── requirements.txt
 ├── pyproject.toml
@@ -312,7 +284,7 @@ python -m unittest discover -s tests -v
 ### Limitations and notes
 
 - **Only `espresso.ifc2`** (QE format) is supported; phonopy force constants can be converted to QE ifc2 first with [qe-phonopy-fc2-converter](https://github.com/Zxy-1104/qe-phonopy-fc2-converter), then post-processed here. Alternatively, add a phonopy reader branch to `read_ifc2`.
-- **`CONTROL` holds one temperature value**: for multi-temperature results, run on each temperature directory separately.
+- **Multiple temperatures**: with `T_min` / `T_max` / `T_step` in `CONTROL`, each temperature must have its `T<T>K/BTE.w`; the script outputs one line per temperature in ascending order.
 - The script does not re-solve three-phonon scattering matrix elements or re-iterate the BTE; if `BTE.w` (zero-order rates) is missing from the original output, this tool cannot reconstruct it.
 - Point-group detection uses lattice/positions/`types` in `CONTROL` with default tolerance `1e-5`, suitable for well-relaxed standard crystal structures; for heavily distorted or incomplete coordinates, check whether `sym_ops` is reasonable (use `BTE.omega`/`BTE.v` self-checks).
 - Thermal-transport mechanisms other than anharmonic phonon scattering (e.g., electronic thermal conductivity, boundary/nanowire scattering) are not included; COH refers only to the bulk Wigner coherence term.

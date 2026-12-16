@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "shengbte-coh"
 version = "0.1.0"
-description = "Post-process existing ShengBTE (< v2.0.0) outputs to obtain Wigner coherence thermal conductivity without rerunning the BTE."
+description = "Post-process existing ShengBTE (< v2.0.0) outputs to obtain Wigner coherence thermal conductivity without rerunning the BTE, including multi-temperature CONTROL runs."
 readme = "README.md"
 requires-python = ">=3.8"
 license = { text = "MIT" }
@@ -15,7 +15,6 @@ keywords = ["ShengBTE", "phonon", "thermal conductivity", "Wigner", "coherence",
 
 [project.scripts]
 shengbte-coh = "coh:main"
-shengbte-coh-batch = "batch_coh:main"
 
 [tool.setuptools]
-py-modules = ["coh", "batch_coh"]
+py-modules = ["coh"]

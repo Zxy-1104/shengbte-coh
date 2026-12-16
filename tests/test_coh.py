@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Regression tests for coh.py / batch_coh.py (standard library unittest)."""
+"""Regression tests for coh.py (standard library unittest)."""
 from __future__ import annotations
 
 import shutil
@@ -16,7 +16,6 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 import coh  # noqa: E402
-import batch_coh  # noqa: E402
 
 DATA = Path(__file__).resolve().parent / "data"
 
@@ -100,13 +99,42 @@ class TestCoherence(unittest.TestCase):
             self.assertNotIn("trace/3", rec)
             self.assertNotIn("isotropic", rec)
 
-    def test_batch_one_case(self):
-        rec = batch_coh.run_one(str(DATA / "si8"))
-        self.assertEqual(rec["ok"], 1, rec.get("error"))
-        self.assertAlmostEqual(float(rec["coh_trace3"]), 0.03992803, places=7)
-        self.assertEqual(float(rec["coh_xx"]), float(rec["coh_yy"]))
-        self.assertEqual(float(rec["coh_xx"]), float(rec["coh_zz"]))
-        self.assertLess(abs(float(rec["coh_xy"])), 1e-12)
+
+
+    def test_multi_temperature_control(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            for f in (DATA / "si8").iterdir():
+                if f.is_file():
+                    shutil.copy2(f, tmp / f.name)
+            ctrl = (tmp / "CONTROL").read_text(encoding="utf-8")
+            import re
+            ctrl = re.sub(r"(?m)^\s*T\s*=\s*[^,\n]+", "", ctrl)
+            ctrl = ctrl.replace("&parameters",
+                                "&parameters\n        T_min=300\n        T_max=400\n        T_step=100")
+            (tmp / "CONTROL").write_text(ctrl, encoding="utf-8")
+            for T in (300, 400):
+                d = tmp / ("T%dK" % T)
+                d.mkdir()
+                shutil.copy2(DATA / "si8" / "BTE.w", d / "BTE.w")
+            proc = subprocess.run(
+                [sys.executable, str(ROOT / "coh.py"), str(tmp)],
+                capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(proc.stdout, "")
+            lines = (tmp / "BTE.KappaTensorVsT_COH_Process").read_text(
+                encoding="utf-8").strip().splitlines()
+            self.assertEqual(len(lines), 2)
+            rows = np.array([ln.split() for ln in lines], dtype=float)
+            self.assertEqual(rows.shape, (2, 10))
+            np.testing.assert_allclose(rows[:, 0], [300.0, 400.0])
+            self.assertAlmostEqual(rows[0, 1], 0.03992803, places=7)
+            self.assertNotAlmostEqual(rows[1, 1], rows[0, 1], places=5)
+            self.assertGreater(rows[1, 1], 0.0)
+            rec = (tmp / "Record.txt").read_text(encoding="utf-8")
+            self.assertIn("=== T = 300.0 K ===", rec)
+            self.assertIn("=== T = 400.0 K ===", rec)
+            self.assertIn("temperatures (K): 300 400", rec)
 
 
 if __name__ == "__main__":

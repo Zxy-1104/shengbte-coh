@@ -4,7 +4,8 @@
 
 只依赖：CONTROL、espresso.ifc2、BTE.qpoints、BTE.w（零阶总率）、BTE.omega/BTE.v（自检）。
 不跑三声子矩阵元，不迭代。
-运行后在目标目录写出 BTE.KappaTensorVsT_COH_Process（v2 格式）与 Record.txt（运行记录）。
+运行后在目标目录写出 BTE.KappaTensorVsT_COH_Process（v2 格式，按温度各一行）与 Record.txt（运行记录）。
+若 CONTROL 给出 T，则算单温度；若给出 T_min/T_max/T_step，则逐温度读取 T<T>K/BTE.w 并输出对应行。
 
 复刻自 ShengBTE v2.0.0 的 phonon_espresso / to_smooth_convention /
 project_velocity_operator / compute_kappa_coherences / in_si_units。
@@ -13,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import itertools
+import math
 import re
 import sys
 from pathlib import Path
@@ -69,10 +71,30 @@ def read_control(path: Path) -> dict:
         j, iat = int(m.group(1)) - 1, int(m.group(2)) - 1
         borns[(j, iat)] = [float(x) for x in m.group(3).replace(",", " ").split()[:3]]
     d["born_raw"] = borns
-    mT = re.search(r"\bT\s*=\s*(" + num + ")", t)
-    if mT is None:
-        mT = re.search(r"\bT_min\s*=\s*(" + num + ")", t)
-    d["T"] = float(mT.group(1))
+    def _param(name):
+        m = re.search(r"\b" + name + r"\s*=\s*(" + num + ")", t)
+        return float(m.group(1)) if m else None
+
+    T_single = _param("T")
+    if T_single is not None and T_single > 0.0:
+        temperatures = [float(T_single)]
+    else:
+        tmin, tmax, tstep = _param("T_min"), _param("T_max"), _param("T_step")
+        if None in (tmin, tmax, tstep) or tmin <= 0.0 or tstep <= 0.0:
+            raise ValueError("CONTROL 需要正数 T，或完整的 T_min / T_max / T_step")
+        n_t = int(math.ceil((tmax - tmin) / tstep)) + 1
+        temperatures = []
+        for i in range(1, n_t + 1):
+            temp = tmin + (i - 1) * tstep
+            if abs(temp - tmax) < 1e-9:
+                temp = tmax
+            if (temp > tmax) and (temp < tmax + 1.0):
+                break
+            if temp > tmax + 1.0:
+                temp = tmax
+            temperatures.append(float(temp))
+    d["temperatures"] = temperatures
+    d["T"] = float(temperatures[0])
     d["nq_total"] = int(np.prod(d["ngrid"]))
     d["volume"] = abs(np.linalg.det(d["lattice"]))
     return d
@@ -418,8 +440,26 @@ def locate(d: Path, name: str) -> Path:
     return p
 
 
-def compute(d, verbose: bool = True) -> dict:
-    """对单个 ShengBTE 计算目录（或其 case 目录）后处理得到 Wigner COH 张量。"""
+def _nint(x: float) -> int:
+    """Fortran NINT for positive values (round half away from zero)."""
+    return int(np.floor(float(x) + 0.5))
+
+
+def rate_path(d: Path, T: float, n_temperatures: int) -> Path:
+    """BTE.w path for temperature T (ShengBTE writes T<T>K/BTE.w)."""
+    p = d / ("T%dK" % _nint(T)) / "BTE.w"
+    if p.is_file():
+        return p
+    if n_temperatures == 1:
+        q = locate(d, "BTE.w")
+        if q.is_file():
+            return q
+    raise FileNotFoundError(
+        "missing BTE.w for T=%.1f K: expected %s" % (float(T), p))
+
+
+def compute_temperatures(d, verbose: bool = True) -> list:
+    """对 ShengBTE 运行目录中 CONTROL 指定的每个温度后处理，返回结果列表。"""
     import time as _time
     t_all = _time.perf_counter()
     d = Path(d)
@@ -497,60 +537,70 @@ def compute(d, verbose: bool = True) -> dict:
         if verbose:
             print("[check] BTE.v 未读:", exc)
 
-    # ---- 相干项 ----
-    ts = _time.perf_counter()
-    rates = read_rates(locate(d, "BTE.w"), nb)
-    T = ctrl["T"]
-    tot = np.zeros((3, 3))
-    xtal = HBAR / KB / T * omega
-    wt = np.zeros_like(omega)
-    pos = omega > 0
-    wt[pos] = omega[pos] * bose(xtal[pos]) * (bose(xtal[pos]) + 1.0)
-    for ll in range(1, len(qfrac)):          # iq==1 (Γ) 跳过
-        om = omega[ll]
-        for jb in range(nb):
-            if om[jb] <= 0:
-                continue
-            for ib in range(nb):
-                if om[ib] <= 0:
+    # ---- 相干项（逐温度） ----
+    temps = ctrl["temperatures"]
+    results = []
+    for T in temps:
+        T = float(T)
+        ts = _time.perf_counter()
+        rates = read_rates(rate_path(d, T, len(temps)), nb)
+        tot = np.zeros((3, 3))
+        xtal = HBAR / KB / T * omega
+        wt = np.zeros_like(omega)
+        pos = omega > 0
+        wt[pos] = omega[pos] * bose(xtal[pos]) * (bose(xtal[pos]) + 1.0)
+        for ll in range(1, len(qfrac)):          # iq==1 (Γ) 跳过
+            om = omega[ll]
+            for jb in range(nb):
+                if om[jb] <= 0:
                     continue
-                if abs(om[ib] - om[jb]) < 1e-4:
-                    continue
-                gs = rates[ll, ib] + rates[ll, jb]
-                pref = neq[ll] * 0.5 * (om[ib] + om[jb]) * (wt[ll, ib] + wt[ll, jb]) * \
-                       gs / (4.0 * (om[ib] - om[jb]) ** 2 + gs ** 2)
-                V = vop_all[ll]
-                for d1 in range(3):
-                    for d2 in range(3):
-                        tot[d1, d2] += pref * np.real(V[d1, ib, jb] * V[d2, jb, ib])
-    sum_time = _time.perf_counter() - ts
-    if verbose:
-        print("coherence sum: %.3f s" % sum_time)
-    kappa_raw = 1e21 * HBAR ** 2 * tot / (KB * T ** 2 * ctrl["volume"] * ctrl["nq_total"])
-    kappa = symmetrize_tensor(kappa_raw, rotations)
-    trace3 = float(np.trace(kappa) / 3.0)
-    if verbose:
-        print("\nCOH raw tensor (W/mK):")
-        print(kappa_raw)
-        print("COH symmetrized tensor (W/mK):")
-        print(kappa)
-        print("COH xx = %.7f" % kappa[0, 0])
-        print("COH yy = %.7f" % kappa[1, 1])
-        print("COH zz = %.7f" % kappa[2, 2])
-    return dict(
-        dir=str(d), nat=nat, nb=nb, n_qirr=len(qfrac), nq_total=ctrl["nq_total"],
-        T=float(T), nac=bool(nac.active), volume=float(ctrl["volume"]),
-        kappa=kappa, kappa_raw=kappa_raw, trace3=trace3,
-        diag=[float(kappa[i, i]) for i in range(3)],
-        diag_raw=[float(kappa_raw[i, i]) for i in range(3)],
-        hex_xxyy=float(0.5 * (kappa[0, 0] + kappa[1, 1])),
-        hex_zz=float(kappa[2, 2]),
-        sym_ops=int(len(rotations)),
-        zeff_max=float(np.abs(nac.zeff).max()),
-        omega_maxdiff=omega_err, omega_max_ref=omega_max_ref,
-        v_median_diff=v_med, v_p95_diff=v_p95,
-        sum_time_s=sum_time, wall_time_s=_time.perf_counter() - t_all,
-    )
+                for ib in range(nb):
+                    if om[ib] <= 0:
+                        continue
+                    if abs(om[ib] - om[jb]) < 1e-4:
+                        continue
+                    gs = rates[ll, ib] + rates[ll, jb]
+                    pref = neq[ll] * 0.5 * (om[ib] + om[jb]) * (wt[ll, ib] + wt[ll, jb]) * \
+                           gs / (4.0 * (om[ib] - om[jb]) ** 2 + gs ** 2)
+                    V = vop_all[ll]
+                    for d1 in range(3):
+                        for d2 in range(3):
+                            tot[d1, d2] += pref * np.real(V[d1, ib, jb] * V[d2, jb, ib])
+        sum_time = _time.perf_counter() - ts
+        kappa_raw = 1e21 * HBAR ** 2 * tot / (KB * T ** 2 * ctrl["volume"] * ctrl["nq_total"])
+        kappa = symmetrize_tensor(kappa_raw, rotations)
+        trace3 = float(np.trace(kappa) / 3.0)
+        if verbose:
+            if len(temps) > 1:
+                print("\n=== T = %.1f K ===" % T)
+            print("coherence sum: %.3f s" % sum_time)
+            print("\nCOH raw tensor (W/mK):")
+            print(kappa_raw)
+            print("COH symmetrized tensor (W/mK):")
+            print(kappa)
+            print("COH xx = %.7f" % kappa[0, 0])
+            print("COH yy = %.7f" % kappa[1, 1])
+            print("COH zz = %.7f" % kappa[2, 2])
+        results.append(dict(
+            dir=str(d), nat=nat, nb=nb, n_qirr=len(qfrac), nq_total=ctrl["nq_total"],
+            T=T, nac=bool(nac.active), volume=float(ctrl["volume"]),
+            kappa=kappa, kappa_raw=kappa_raw, trace3=trace3,
+            diag=[float(kappa[i, i]) for i in range(3)],
+            diag_raw=[float(kappa_raw[i, i]) for i in range(3)],
+            hex_xxyy=float(0.5 * (kappa[0, 0] + kappa[1, 1])),
+            hex_zz=float(kappa[2, 2]),
+            sym_ops=int(len(rotations)),
+            zeff_max=float(np.abs(nac.zeff).max()),
+            omega_maxdiff=omega_err, omega_max_ref=omega_max_ref,
+            v_median_diff=v_med, v_p95_diff=v_p95,
+            sum_time_s=sum_time, wall_time_s=_time.perf_counter() - t_all,
+        ))
+    return results
+
+
+def compute(d, verbose: bool = True) -> dict:
+    """向后兼容接口：返回单温度结果；多温度时返回第一个温度的结果。"""
+    return compute_temperatures(d, verbose=verbose)[0]
 
 
 def _fortran_e14_5(x: float) -> str:
@@ -573,64 +623,78 @@ def format_kappa_v2_line(T: float, kappa: np.ndarray) -> str:
     return f"{float(T):7.1f}" + "".join(_fortran_e14_5(v) for v in vals)
 
 
-def build_record(res: dict) -> str:
-    """Traceable run record written to Record.txt (no trace/3 line)."""
-    d = Path(res["dir"]).resolve()
-    kappa_raw = np.asarray(res["kappa_raw"])
-    kappa = np.asarray(res["kappa"])
+def build_record(results, total_wall_s=None) -> str:
+    """Traceable run record written to Record.txt (one section per temperature)."""
+    if isinstance(results, dict):
+        results = [results]
+    results = sorted(results, key=lambda r: float(r["T"]))
+    first = results[0]
+    d = Path(first["dir"]).resolve()
     lines = [
         "Wigner COH post-processing record",
         f"directory: {d}",
-        f"T (K): {float(res['T']):.1f}",
-        f"n_qirr: {res['n_qirr']}",
-        f"n_q_total: {res['nq_total']}",
-        f"volume (nm^3): {res['volume']:.8f}",
-        "[nac] %s (|zeff|max = %.3f)" % ("ON" if res["nac"] else "OFF",
-                                         res["zeff_max"]),
-        "[sym] point-group rotations: %d" % res["sym_ops"],
+        "temperatures (K): " + " ".join(f"{float(r['T']):g}" for r in results),
+        f"n_qirr: {first['n_qirr']}",
+        f"n_q_total: {first['nq_total']}",
+        f"volume (nm^3): {first['volume']:.8f}",
+        "[nac] %s (|zeff|max = %.3f)" % ("ON" if first["nac"] else "OFF",
+                                         first["zeff_max"]),
+        "[sym] point-group rotations: %d" % first["sym_ops"],
     ]
-    if res.get("omega_maxdiff") is not None:
+    if first.get("omega_maxdiff") is not None:
         lines.append("[check] omega max|diff| = %.4f rad/ps  (max ref %.2f)"
-                     % (res["omega_maxdiff"], res["omega_max_ref"]))
+                     % (first["omega_maxdiff"], first["omega_max_ref"]))
     else:
         lines.append("[check] omega: not available (BTE.omega not found)")
-    if res.get("v_median_diff") is not None:
+    if first.get("v_median_diff") is not None:
         lines.append("[check] v_diag median|diff| = %.4e, p95 = %.4e nm/ps"
-                     % (res["v_median_diff"], res["v_p95_diff"]))
+                     % (first["v_median_diff"], first["v_p95_diff"]))
     else:
         lines.append("[check] v_diag: not available (BTE.v not found)")
-    lines += [
-        "coherence sum: %.3f s" % res["sum_time_s"],
-        "wall time: %.3f s" % res["wall_time_s"],
-        "",
-        "COH raw tensor (W/mK):",
-        np.array2string(kappa_raw, precision=8, suppress_small=False),
-        "COH symmetrized tensor (W/mK):",
-        np.array2string(kappa, precision=8, suppress_small=False),
-        "",
-        "COH xx = %.7f W/mK" % kappa[0, 0],
-        "COH yy = %.7f W/mK" % kappa[1, 1],
-        "COH zz = %.7f W/mK" % kappa[2, 2],
-    ]
+    for res in results:
+        kappa_raw = np.asarray(res["kappa_raw"])
+        kappa = np.asarray(res["kappa"])
+        lines += [
+            "",
+            "=== T = %.1f K ===" % float(res["T"]),
+            "coherence sum: %.3f s" % res["sum_time_s"],
+            "COH raw tensor (W/mK):",
+            np.array2string(kappa_raw, precision=8, suppress_small=False),
+            "COH symmetrized tensor (W/mK):",
+            np.array2string(kappa, precision=8, suppress_small=False),
+            "",
+            "COH xx = %.7f W/mK" % kappa[0, 0],
+            "COH yy = %.7f W/mK" % kappa[1, 1],
+            "COH zz = %.7f W/mK" % kappa[2, 2],
+        ]
+    lines.append("")
+    lines.append("total wall time: %.3f s" % (total_wall_s if total_wall_s is not None
+                                              else first["wall_time_s"]))
     return "\n".join(lines) + "\n"
 
 
-def write_outputs(d, res: dict) -> None:
-    """Write BTE.KappaTensorVsT_COH_Process and Record.txt into the run directory."""
+def write_outputs(d, results, total_wall_s=None) -> None:
+    """Write BTE.KappaTensorVsT_COH_Process (one line per T) and Record.txt."""
+    if isinstance(results, dict):
+        results = [results]
+    results = sorted(results, key=lambda r: float(r["T"]))
     d = Path(d)
-    (d / "BTE.KappaTensorVsT_COH_Process").write_text(
-        format_kappa_v2_line(res["T"], res["kappa"]) + "\n", encoding="utf-8")
-    (d / "Record.txt").write_text(build_record(res), encoding="utf-8")
+    content = "".join(format_kappa_v2_line(r["T"], r["kappa"]) + "\n"
+                      for r in results)
+    (d / "BTE.KappaTensorVsT_COH_Process").write_text(content, encoding="utf-8")
+    (d / "Record.txt").write_text(build_record(results, total_wall_s), encoding="utf-8")
 
 
 def main():
     ap = argparse.ArgumentParser(description="从 ShengBTE 既有输出后处理 Wigner COH")
     ap.add_argument("case_dir", nargs="?", default=".",
-                    help="ShengBTE 运行/输出目录（默认当前目录）；BTE.w 可位于目录根或其温度子目录")
+                    help="ShengBTE 运行/输出目录（默认当前目录）；逐温度读取 T<T>K/BTE.w")
     args = ap.parse_args()
     d = Path(args.case_dir)
-    r = compute(d, verbose=False)
-    write_outputs(d, r)
+    import time as _time
+    t0 = _time.perf_counter()
+    results = compute_temperatures(d, verbose=False)
+    write_outputs(d, results, total_wall_s=_time.perf_counter() - t0)
 
 
 if __name__ == "__main__":
