@@ -1,6 +1,6 @@
 # shengbte-coh
 
-**基于不支持 Wigner 相干项的 ShengBTE 旧版（< v2.0.0），直接后处理得到 Wigner 相干热导率（COH），无需重新执行 ShengBTE 计算。**  
+**基于不支持 Wigner 相干项的 ShengBTE 旧版计算结果（< v2.0.0），直接后处理得到 Wigner 相干热导率（COH），无需重新执行 ShengBTE 计算。**  
 **Post-process existing outputs from legacy ShengBTE (< v2.0.0, without Wigner coherence support) to obtain the Wigner coherent thermal conductivity (COH) without rerunning ShengBTE.**
 
 [简体中文](#简体中文) · [English](#english)
@@ -135,7 +135,7 @@ python -m unittest discover -s tests -v
 ### 限制与注意
 
 - 仅支持 `espresso.ifc2`（QE 格式）；phonopy 力常数可先用 [qe-phonopy-fc2-converter](https://github.com/Zxy-1104/qe-phonopy-fc2-converter) 转换。
-- 仅对既有 ShengBTE 输出做后处理，不重新求解三声子散射矩阵元，也不迭代 BTE；缺少 `BTE.w` 时无法补算。多温度时每个温度需有对应的 `T<T>K/BTE.w`。
+- 仅对既有 ShengBTE 输出做后处理，不重新求解三声子散射矩阵元，缺少 `BTE.w` 时无法计算；多温度时每个温度需有对应的 `T<T>K/BTE.w`。
 - 仅计算 Wigner 体相相干项，不包含电子热导、边界/纳米线散射等其他机制；点群识别容差默认 `1e-5`，结构畸变时请检查 `sym_ops`。
 - 本项目参考 ShengBTE v2.0.0 源码实现，若使用 ShengBTE 计算请引用 ShengBTE 原始文献（[ShengBTE 仓库](https://bitbucket.org/sousaw/shengbte)）。
 
