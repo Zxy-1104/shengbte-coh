@@ -271,7 +271,7 @@ python -m unittest discover -s tests -v
 ### Limitations and notes
 
 - Only `espresso.ifc2` (QE format) is supported; phonopy force constants can be converted first with [qe-phonopy-fc2-converter](https://github.com/Zxy-1104/qe-phonopy-fc2-converter).
-- The script only post-processes existing ShengBTE outputs; it does not re-solve three-phonon scattering matrix elements or iterate the BTE, so it cannot recover a missing `BTE.w`. For multiple temperatures, each temperature needs its corresponding `T<T>K/BTE.w`.
+- The script only post-processes existing ShengBTE outputs and does not re-solve three-phonon scattering matrix elements; without `BTE.w` it cannot compute a result. For multiple temperatures, each temperature needs its corresponding `T<T>K/BTE.w`.
 - Only the bulk Wigner coherence term is included (no electronic thermal conductivity, boundary/nanowire scattering, etc.). Point-group detection uses tolerance `1e-5`; for distorted structures, check `sym_ops`.
 - This project follows the ShengBTE v2.0.0 source implementation; if you use ShengBTE for calculations, please cite the original ShengBTE literature ([ShengBTE repository](https://bitbucket.org/sousaw/shengbte)).
 
