@@ -1,7 +1,7 @@
 # shengbte-coh
 
-**从 ShengBTE 旧版（< v2.0.0）的既有输出，直接后处理得到 Wigner 相干热导率（COH），无需重新执行 ShengBTE 计算。**  
-**Compute Wigner coherent thermal conductivity (COH) by post-processing existing ShengBTE (< v2.0.0) outputs — no ShengBTE rerun required.**
+**基于不支持 Wigner 相干项的 ShengBTE 旧版（< v2.0.0），直接后处理得到 Wigner 相干热导率（COH），无需重新执行 ShengBTE 计算。**  
+**Post-process existing outputs from legacy ShengBTE (< v2.0.0, without Wigner coherence support) to obtain the Wigner coherent thermal conductivity (COH) without rerunning ShengBTE.**
 
 [简体中文](#简体中文) · [English](#english)
 
@@ -98,7 +98,7 @@ python /path/to/coh.py /path/to/your_directory
 | 输出文件 | 内容 |
 |---|---|
 | `BTE.KappaTensorVsT_COH_Process` | 后处理得到的 COH 热导率张量，格式与 ShengBTE v2.0.0 的 `BTE.KappaTensorVsT_COH` 完全一致：每个温度一行（按温度升序），温度 + 9 个 `E14.5` 分量（W/mK，Fortran 列序） |
-| `Record.txt` | 运行记录：`nac`、点群旋转数、频率/速度自检，以及每个温度的未对称化/对称化张量、`COH xx`、`COH yy`、`COH zz` 与耗时（不输出 trace/3） |
+| `Record.txt` | 运行记录：`nac`、点群旋转数、频率/速度自检，以及每个温度的未对称化/对称化张量、`COH xx`、`COH yy`、`COH zz` 与耗时 |
 
 
 ### 验证
@@ -117,8 +117,6 @@ python /path/to/coh.py /path/to/your_directory
 python -m unittest discover -s tests -v
 ```
 
-多温度支持已在远端多温度 ShengBTE 运行目录（`CONTROL` 用 `T_min` / `T_max` / `T_step`，100–1000 K）上验证：脚本逐温度读取 `T<T>K/BTE.w`，`BTE.KappaTensorVsT_COH_Process` 按温度升序输出对应行。
-
 ### 仓库结构
 
 ```text
@@ -136,19 +134,10 @@ python -m unittest discover -s tests -v
 
 ### 限制与注意
 
-- **仅支持 `espresso.ifc2`**（QE 格式）；phonopy 力常数可用配套转换器 [qe-phonopy-fc2-converter](https://github.com/Zxy-1104/qe-phonopy-fc2-converter) 先将 `FORCE_CONSTANTS` / `FORCE_CONSTANTS_2ND` 转为 QE ifc2，再交给本工具后处理。若仍希望直接读取 phonopy 格式，也可自行扩展 `read_ifc2` 读取分支。
-- **多温度**：若 `CONTROL` 使用 `T_min` / `T_max` / `T_step`，每个温度需存在对应的 `T<T>K/BTE.w`；脚本按温度升序逐温度输出。
-- 脚本不重新求解三声子散射矩阵元，也不重新迭代 BTE；如果原输出没有 `BTE.w` 或零阶速率缺失，无法靠本工具补出。
-- 点群识别使用 `CONTROL` 的晶格/位置/`types`，容差默认 `1e-5`，适用于充分弛豫的标准晶体结构；高度畸变或坐标不全的输入请先检查 `sym_ops` 是否合理（可用 `BTE.omega`/`BTE.v` 自检辅助判断）。
-- 不支持非谐性之外的其他热导机制（如电子热导、边界/纳米线散射等），COH 仅对应 Wigner 体相相干项。
-
-### 引用与致谢
-
-本项目的公式与输出格式对照 ShengBTE v2.0.0 源码中的 `compute_kappa_coherences`、`compute_velocity_operator`、`phonon_espresso`、`solve_coherences` 与 `symmetrize_tensor` 实现。使用 ShengBTE 计算请引用 ShengBTE 原始文献。
-
-### 许可证
-
-[MIT](LICENSE)（如用于课题组/公开仓库，可将版权人改为实际作者/单位）。
+- 仅支持 `espresso.ifc2`（QE 格式）；phonopy 力常数可先用 [qe-phonopy-fc2-converter](https://github.com/Zxy-1104/qe-phonopy-fc2-converter) 转换。
+- 仅对既有 ShengBTE 输出做后处理，不重新求解三声子散射矩阵元，也不迭代 BTE；缺少 `BTE.w` 时无法补算。多温度时每个温度需有对应的 `T<T>K/BTE.w`。
+- 仅计算 Wigner 体相相干项，不包含电子热导、边界/纳米线散射等其他机制；点群识别容差默认 `1e-5`，结构畸变时请检查 `sym_ops`。
+- 本项目参考 ShengBTE v2.0.0 源码实现，若使用 ShengBTE 计算请引用 ShengBTE 原始文献（[ShengBTE 仓库](https://bitbucket.org/sousaw/shengbte)）。
 
 [↑ 返回顶部](#shengbte-coh)
 
@@ -245,7 +234,7 @@ The run is silent in the terminal; results are written to two files in that dire
 | Output file | Content |
 |---|---|
 | `BTE.KappaTensorVsT_COH_Process` | Post-processed COH thermal conductivity tensor, in exactly the same format as ShengBTE v2.0.0 `BTE.KappaTensorVsT_COH`: one line per temperature (ascending), temperature followed by the 9 `E14.5` components (W/mK, Fortran column order) |
-| `Record.txt` | Run record: `nac`, number of point-group rotations, frequency/velocity self-checks, and per-temperature raw/symmetrized tensors, `COH xx`, `COH yy`, `COH zz`, and timings (no trace/3 line) |
+| `Record.txt` | Run record: `nac`, number of point-group rotations, frequency/velocity self-checks, and per-temperature raw/symmetrized tensors, `COH xx`, `COH yy`, `COH zz`, and timings |
 
 
 ### Validation
@@ -264,8 +253,6 @@ Two minimal validation datasets (Si 8³, GaN 16³) are included under `tests/`; 
 python -m unittest discover -s tests -v
 ```
 
-Multi-temperature support was verified on a remote multi-temperature ShengBTE run directory (`CONTROL` using `T_min` / `T_max` / `T_step`, 100–1000 K): the script reads `T<T>K/BTE.w` for each temperature and writes one line per temperature in ascending order in `BTE.KappaTensorVsT_COH_Process`.
-
 ### Repository layout
 
 ```text
@@ -283,18 +270,9 @@ Multi-temperature support was verified on a remote multi-temperature ShengBTE ru
 
 ### Limitations and notes
 
-- **Only `espresso.ifc2`** (QE format) is supported; phonopy force constants can be converted to QE ifc2 first with [qe-phonopy-fc2-converter](https://github.com/Zxy-1104/qe-phonopy-fc2-converter), then post-processed here. Alternatively, add a phonopy reader branch to `read_ifc2`.
-- **Multiple temperatures**: with `T_min` / `T_max` / `T_step` in `CONTROL`, each temperature must have its `T<T>K/BTE.w`; the script outputs one line per temperature in ascending order.
-- The script does not re-solve three-phonon scattering matrix elements or re-iterate the BTE; if `BTE.w` (zero-order rates) is missing from the original output, this tool cannot reconstruct it.
-- Point-group detection uses lattice/positions/`types` in `CONTROL` with default tolerance `1e-5`, suitable for well-relaxed standard crystal structures; for heavily distorted or incomplete coordinates, check whether `sym_ops` is reasonable (use `BTE.omega`/`BTE.v` self-checks).
-- Thermal-transport mechanisms other than anharmonic phonon scattering (e.g., electronic thermal conductivity, boundary/nanowire scattering) are not included; COH refers only to the bulk Wigner coherence term.
-
-### Citation and acknowledgements
-
-The formulas and output format follow the ShengBTE v2.0.0 source implementations `compute_kappa_coherences`, `compute_velocity_operator`, `phonon_espresso`, `solve_coherences`, and `symmetrize_tensor`. If you use ShengBTE for calculations, please cite the original ShengBTE publications.
-
-### License
-
-[MIT](LICENSE) (for group or public use, replace the copyright holder with the actual author/institution).
+- Only `espresso.ifc2` (QE format) is supported; phonopy force constants can be converted first with [qe-phonopy-fc2-converter](https://github.com/Zxy-1104/qe-phonopy-fc2-converter).
+- The script only post-processes existing ShengBTE outputs; it does not re-solve three-phonon scattering matrix elements or iterate the BTE, so it cannot recover a missing `BTE.w`. For multiple temperatures, each temperature needs its corresponding `T<T>K/BTE.w`.
+- Only the bulk Wigner coherence term is included (no electronic thermal conductivity, boundary/nanowire scattering, etc.). Point-group detection uses tolerance `1e-5`; for distorted structures, check `sym_ops`.
+- This project follows the ShengBTE v2.0.0 source implementation; if you use ShengBTE for calculations, please cite the original ShengBTE literature ([ShengBTE repository](https://bitbucket.org/sousaw/shengbte)).
 
 [↑ Back to top](#shengbte-coh)
